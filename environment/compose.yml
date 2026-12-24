@@ -1,0 +1,29 @@
+name: pytest-sql-portfolio-step1
+
+services:
+  postgres:
+    build:
+      context: .
+    env_file:
+      - test-defaults.conf
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - northwind-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" &&
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1
+          -c 'SELECT count(*) FROM portfolio_control.initialization WHERE initialized'
+          | grep -qx 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  northwind-data:
+    name: pytest-sql-portfolio-step1-northwind
