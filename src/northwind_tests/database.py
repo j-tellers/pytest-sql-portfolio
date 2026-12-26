@@ -12,6 +12,7 @@ class DatabaseTargetError(RuntimeError):
 
 
 def verify_compose_target(project_root: Path) -> None:
+    # Check the dedicated service and endpoint; a database name alone cannot establish the target.
     compose_file = project_root / "environment" / "compose.yml"
     command = [
         "docker",
@@ -49,6 +50,7 @@ def verify_compose_target(project_root: Path) -> None:
             "The dedicated Docker Compose target is unavailable."
         )
 
+    # Compose versions may return either one JSON object or a JSON array.
     try:
         payload = json.loads(result.stdout)
         services = payload if isinstance(payload, list) else [payload]
@@ -119,6 +121,7 @@ def verify_database_target(connection: psycopg.Connection) -> None:
             raise DatabaseTargetError(
                 "The connection is not to the expected dedicated database and user."
             )
+        # The marker follows initialization; server readiness alone does not establish a loaded seed.
         cursor.execute(
             "SELECT count(*) FROM portfolio_control.initialization "
             "WHERE initialized"

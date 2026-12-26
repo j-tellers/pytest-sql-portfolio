@@ -5,6 +5,7 @@ from northwind_tests import config
 
 @pytest.fixture
 def defaults_file(tmp_path, monkeypatch):
+    # Mutate a temporary copy so invalid-setting tests cannot alter the shared database defaults.
     defaults = tmp_path / "test-defaults.conf"
     defaults.write_text(
         config.DEFAULTS_FILE.read_text(encoding="utf-8"), encoding="utf-8"
@@ -16,6 +17,7 @@ def defaults_file(tmp_path, monkeypatch):
 def test_ignores_local_env_and_process_environment(
     tmp_path, monkeypatch, defaults_file
 ) -> None:
+    # Conflicting local and process values must not redirect the test target.
     expected = config.load_connection_settings()
     (tmp_path / ".env").write_text(
         "NORTHWIND_TEST_HOST=unrelated.example\n", encoding="utf-8"

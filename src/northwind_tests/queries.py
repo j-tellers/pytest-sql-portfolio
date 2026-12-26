@@ -5,6 +5,8 @@ def lookup_categories_by_name(
     connection: psycopg.Connection,
     category_name: str,
 ) -> list[tuple[int, str]]:
+    # Bind the name as a value, not SQL text.
+    # Return every match because Northwind does not enforce category-name uniqueness.
     params = {"category_name": category_name}
     with connection.cursor() as cursor:
         cursor.execute(

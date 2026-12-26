@@ -5,5 +5,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY northwind/01-initialize-northwind.sh northwind/02-mark-initialization-complete.sql /docker-entrypoint-initdb.d/
+# Normalize Windows line endings so PostgreSQL's Linux entrypoint can run them.
 RUN sed -i 's/\r$//' /docker-entrypoint-initdb.d/01-initialize-northwind.sh /docker-entrypoint-initdb.d/02-mark-initialization-complete.sql \
     && chmod 755 /docker-entrypoint-initdb.d/01-initialize-northwind.sh

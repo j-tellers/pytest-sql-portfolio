@@ -22,11 +22,13 @@ class ConnectionSettings:
 
 
 def load_connection_settings() -> ConnectionSettings:
+    # Use the same defaults as Compose; ignore process environment and local .env files.
     try:
         lines = DEFAULTS_FILE.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError) as exc:
         raise ConfigurationError("Could not read the database defaults file.") from exc
 
+    # Accept only simple KEY=value entries; reject duplicates and interpolation.
     defaults: dict[str, str] = {}
     for line_number, line in enumerate(lines, start=1):
         line = line.strip()
@@ -59,6 +61,7 @@ def load_connection_settings() -> ConnectionSettings:
             "Missing required database settings: " + ", ".join(missing)
         )
 
+    # Loopback and database identity reduce accidental targeting; other target checks still apply.
     host = defaults["NORTHWIND_TEST_HOST"].strip()
     if host not in {"127.0.0.1", "localhost"}:
         raise ConfigurationError(

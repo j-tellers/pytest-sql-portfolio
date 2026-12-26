@@ -22,6 +22,7 @@ def db_connection() -> Iterator[psycopg.Connection]:
     except ConfigurationError as exc:
         pytest.fail(str(exc))
 
+    # Verify both the Compose service and the connected database before a test can use the fixture; neither check alone establishes the target.
     try:
         verify_compose_target(PROJECT_ROOT)
         connection = open_connection(settings)
@@ -31,6 +32,8 @@ def db_connection() -> Iterator[psycopg.Connection]:
     try:
         yield connection
     finally:
+        # Rollback cannot undo a test's explicit commit or work on another connection. 
+        # Attempt close even if rollback fails, and surface errors.
         rollback_error = None
         close_error = None
         try:

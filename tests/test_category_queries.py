@@ -18,6 +18,7 @@ def test_baseline_category(db_connection) -> None:
     assert result == (1, "Beverages"), f"Unexpected category 1: {result!r}"
 
 
+# Expected rows were checked against the pinned source and a separate baseline snapshot.
 @pytest.mark.parametrize(
     ("category_name", "expected"),
     [
@@ -33,6 +34,7 @@ def test_lookup_categories_by_name(
 ) -> None:
     result = lookup_categories_by_name(db_connection, category_name)
 
+    # Compare complete results: an unexpected extra row must fail, even though category names are not unique.
     assert result == expected, (
         f"Unexpected category lookup result for {category_name!r}: "
         f"{result!r}"
