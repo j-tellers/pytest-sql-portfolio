@@ -35,3 +35,24 @@ def lookup_products_for_order(
             params,
         )
         return cursor.fetchall()
+
+
+def lookup_customer_order_counts(
+    connection: psycopg.Connection,
+    customer_ids: tuple[str, str],
+) -> list[tuple[str, int]]:
+    # Bind both customer IDs so neither value becomes SQL text.
+    # The inner join counts matching order rows and groups by customer ID.
+    params = {"first_customer_id": customer_ids[0], "second_customer_id": customer_ids[1]}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT c.customer_id, COUNT(o.order_id) AS order_count "
+            "FROM customers AS c "
+            "JOIN orders AS o ON o.customer_id = c.customer_id "
+            "WHERE c.customer_id IN "
+            "(%(first_customer_id)s, %(second_customer_id)s) "
+            "GROUP BY c.customer_id "
+            "ORDER BY c.customer_id",
+            params,
+        )
+        return cursor.fetchall()
