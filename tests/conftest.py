@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,8 @@ from northwind_tests.database import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture
-def db_connection() -> Iterator[psycopg.Connection]:
+@contextmanager
+def _rollback_connection() -> Iterator[psycopg.Connection]:
     try:
         settings = load_connection_settings()
     except ConfigurationError as exc:
@@ -32,24 +33,27 @@ def db_connection() -> Iterator[psycopg.Connection]:
     try:
         yield connection
     finally:
-        # Rollback cannot undo a test's explicit commit or work on another connection. 
-        # Attempt close even if rollback fails, and surface errors.
-        rollback_error = None
-        close_error = None
+        # Rollback cannot undo a test's explicit commit or work on another connection.
         try:
-            connection.rollback()
-        except Exception as exc:
-            rollback_error = exc
-        try:
-            connection.close()
-        except Exception as exc:
-            close_error = exc
+            try:
+                connection.rollback()
+            except psycopg.Error as exc:
+                pytest.fail(f"Fixture rollback failed: {type(exc).__name__}")
+        finally:
+            try:
+                connection.close()
+            except psycopg.Error as exc:
+                pytest.fail(f"Fixture connection close failed: {type(exc).__name__}")
 
-        if rollback_error is not None:
-            pytest.fail(
-                f"Fixture rollback failed: {type(rollback_error).__name__}",
-            )
-        if close_error is not None:
-            pytest.fail(
-                f"Fixture connection close failed: {type(close_error).__name__}",
-            )
+
+@pytest.fixture
+def rollback_connection() -> Callable[[], AbstractContextManager[psycopg.Connection]]:
+    return _rollback_connection
+
+
+@pytest.fixture
+def db_connection(
+    rollback_connection: Callable[[], AbstractContextManager[psycopg.Connection]],
+) -> Iterator[psycopg.Connection]:
+    with rollback_connection() as connection:
+        yield connection

@@ -83,3 +83,24 @@ def lookup_orders_in_date_range(
             params,
         )
         return cursor.fetchall()
+
+
+def find_early_shipped_orders(
+    connection: psycopg.Connection,
+    customer_id: str,
+) -> list[int]:
+    # This test-defined date check (not a Northwind constraint) reports only orders with both dates known and an early shipment.
+    params = {"customer_id": customer_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT o.order_id "
+            "FROM customers AS c "
+            "JOIN orders AS o ON o.customer_id = c.customer_id "
+            "WHERE c.customer_id = %(customer_id)s "
+            "AND o.order_date IS NOT NULL "
+            "AND o.shipped_date IS NOT NULL "
+            "AND o.shipped_date < o.order_date "
+            "ORDER BY o.order_id",
+            params,
+        )
+        return [row[0] for row in cursor.fetchall()]
