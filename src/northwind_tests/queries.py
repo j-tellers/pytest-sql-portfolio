@@ -1,3 +1,5 @@
+from datetime import date
+
 import psycopg
 
 
@@ -53,6 +55,31 @@ def lookup_customer_order_counts(
             "(%(first_customer_id)s, %(second_customer_id)s) "
             "GROUP BY c.customer_id "
             "ORDER BY c.customer_id",
+            params,
+        )
+        return cursor.fetchall()
+
+
+def lookup_orders_in_date_range(
+    connection: psycopg.Connection,
+    customer_id: str,
+    start_date: date,
+    end_date: date,
+) -> list[tuple[int, date]]:
+    # Bind customer and both date bounds so the range comparison remains an inclusive SQL boundary.
+    params = {
+        "customer_id": customer_id,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT order_id, order_date "
+            "FROM orders "
+            "WHERE customer_id = %(customer_id)s "
+            "AND order_date >= %(start_date)s "
+            "AND order_date <= %(end_date)s "
+            "ORDER BY order_id",
             params,
         )
         return cursor.fetchall()

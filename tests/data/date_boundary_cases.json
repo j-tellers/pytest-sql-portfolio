@@ -1,0 +1,37 @@
+[
+  {
+    "case_id": "both-endpoints",
+    "customer_id": "ALFKI",
+    "start_date": "1997-10-03",
+    "end_date": "1997-10-13",
+    "expected": [
+      [10692, "1997-10-03"],
+      [10702, "1997-10-13"]
+    ]
+  },
+  {
+    "case_id": "exclude-lower-endpoint",
+    "customer_id": "ALFKI",
+    "start_date": "1997-10-04",
+    "end_date": "1997-10-13",
+    "expected": [
+      [10702, "1997-10-13"]
+    ]
+  },
+  {
+    "case_id": "exclude-upper-endpoint",
+    "customer_id": "ALFKI",
+    "start_date": "1997-10-03",
+    "end_date": "1997-10-12",
+    "expected": [
+      [10692, "1997-10-03"]
+    ]
+  },
+  {
+    "case_id": "empty-interior",
+    "customer_id": "ALFKI",
+    "start_date": "1997-10-04",
+    "end_date": "1997-10-12",
+    "expected": []
+  }
+]
