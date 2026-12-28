@@ -1,13 +1,44 @@
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import closing
+from pathlib import Path
 
-import pytest
 import psycopg
+import pytest
+from dotenv import dotenv_values
 
-from northwind_tests.database import rollback_connection
+# Compose reads this same committed file to create the database, so the tests and the container cannot disagree on connection settings.
+DEFAULTS_FILE = (
+    Path(__file__).resolve().parents[1] / "environment" / "test-defaults.conf"
+)
+
+
+def _connect() -> psycopg.Connection:
+    # dotenv_values only returns the file's values, so environment variables and local .env files cannot redirect the suite.
+    settings = dotenv_values(DEFAULTS_FILE)
+    return psycopg.connect(
+        host=settings["NORTHWIND_TEST_HOST"],
+        port=settings["NORTHWIND_TEST_PORT"],
+        dbname=settings["POSTGRES_DB"],
+        user=settings["POSTGRES_USER"],
+        password=settings["POSTGRES_PASSWORD"],
+        connect_timeout=5,
+    )
 
 
 @pytest.fixture
-def db_connection() -> Iterator[psycopg.Connection]:
-    # Each test gets its own verified connection, which is rolled back and closed after the test.
-    with rollback_connection() as connection:
+def read_only_db() -> Generator[psycopg.Connection]:
+    # Read-only mode makes PostgreSQL reject any write, so a query test cannot change the seed data by mistake.
+    # closing() closes the connection even when the test fails, and closing without a commit discards any open transaction.
+    with closing(_connect()) as connection:
+        connection.read_only = True
         yield connection
+        connection.rollback()
+
+
+@pytest.fixture
+def writable_db() -> Generator[psycopg.Connection]:
+    # Writes are allowed but never committed; the explicit rollback shows reviewers that test data is never saved to the seed database.
+    # closing() closes the connection even when the test fails, and closing without a commit discards the test's writes.
+    with closing(_connect()) as connection:
+        yield connection
+        connection.rollback()

@@ -1,97 +1,88 @@
+import json
+from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import psycopg
 import pytest
 
-from northwind_tests.data import load_json_cases
-from northwind_tests.queries import (
-    lookup_customer_order_counts,
-    lookup_orders_in_date_range,
-    lookup_products_for_order,
-)
-
+from db import queries
 
 DATE_BOUNDARY_CASES_FILE = (
     Path(__file__).parent / "data" / "date_boundary_cases.json"
 )
 
 
-def test_lookup_products_for_order(db_connection: psycopg.Connection) -> None:
-    # These exact tuples come from the independent step 1b order-detail and product snapshot.
+def _load_date_boundary_cases() -> list[object]:
+    cases = json.loads(DATE_BOUNDARY_CASES_FILE.read_text(encoding="utf-8"))
+    params: list[object] = []
+    for case in cases:
+        expected = [
+            (row["order_id"], date.fromisoformat(row["order_date"]))
+            for row in case["expected"]
+        ]
+        params.append(
+            pytest.param(
+                case["customer_id"],
+                date.fromisoformat(case["start_date"]),
+                date.fromisoformat(case["end_date"]),
+                expected,
+                id=case["case_id"],
+            )
+        )
+    return params
+
+
+def test_lookup_products_for_order(read_only_db: psycopg.Connection):
+    # Order 10248 has three line items, so the join must return exactly these three products.
+    # A wrong join key or filter would add, drop, or duplicate products, and the comparison reports which rows differ.
+    # Each row is (order_id, product_id, product_name).
     expected = [
         (10248, 11, "Queso Cabrales"),
         (10248, 42, "Singaporean Hokkien Fried Mee"),
         (10248, 72, "Mozzarella di Giovanni"),
     ]
 
-    with db_connection.cursor() as cursor:
-        cursor.execute("SET TRANSACTION READ ONLY")
+    result = queries.find_order_products(read_only_db, 10248)
 
-    result = lookup_products_for_order(db_connection, 10248)
-
-    # Sorting compares the complete collection without relying on SQL row order.
-    # Sorting lists also retains duplicate rows, unlike converting the result to a set.
-    assert sorted(result) == sorted(expected), (
-        f"Unexpected product result for order 10248: {result!r}"
+    # The query has no ORDER BY, so compare row counts rather than list order; a duplicated product still fails.
+    assert Counter(result) == Counter(expected), (
+        f"Unexpected products for order 10248: {result!r}"
     )
 
 
-def test_lookup_customer_order_counts(db_connection: psycopg.Connection) -> None:
-    # These exact counts come from manually counting the independently listed baseline order records.
-    # This test also verifies the complete two-group result, not only the total across both customers.
-    expected = [
-        ("ALFKI", 6),
-        ("ANATR", 4),
-    ]
+def test_lookup_customer_order_counts(read_only_db: psycopg.Connection):
+    # Count orders for two customers in one query to confirm the result is grouped per customer, not combined into one total.
+    # ALFKI has 6 orders and ANATR has 4 in the seed data, so a wrong join, filter, or grouping changes these counts.
+    # Each row is (customer_id, order_count).
+    expected = [("ALFKI", 6), ("ANATR", 4)]
 
-    with db_connection.cursor() as cursor:
-        cursor.execute("SET TRANSACTION READ ONLY")
+    result = queries.count_orders_by_customer(read_only_db, ("ALFKI", "ANATR"))
 
-    result = lookup_customer_order_counts(db_connection, ("ALFKI", "ANATR"))
-
-    # Sorting compares both customer groups without assuming SQL row order.
-    # Sorting lists retains duplicate rows, unlike converting the result to a set or dictionary.
-    assert sorted(result) == sorted(expected), (
-        f"Unexpected customer order counts: {result!r}"
-    )
+    assert result == expected, f"Unexpected customer order counts: {result!r}"
 
 
 @pytest.mark.parametrize(
-    "case",
-    load_json_cases(DATE_BOUNDARY_CASES_FILE, id_field="case_id"),
+    ("customer_id", "start_date", "end_date", "expected"),
+    _load_date_boundary_cases(),
 )
 def test_lookup_orders_in_date_range(
-    db_connection: psycopg.Connection,
-    case: dict[str, Any],
-) -> None:
-    customer_id = case["customer_id"]
-
-    # JSON stores dates as strings; convert them to date objects for the query and comparison.
-    start_date = date.fromisoformat(case["start_date"])
-    end_date = date.fromisoformat(case["end_date"])
-
-    # These expected rows come from the independent step 1b order snapshot.
-    expected = [
-        (order_id, date.fromisoformat(order_date))
-        for order_id, order_date in case["expected"]
-    ]
-
-    # The read-only transaction makes the test's baseline-preservation intent explicit.
-    with db_connection.cursor() as cursor:
-        cursor.execute("SET TRANSACTION READ ONLY")
-
-    result = lookup_orders_in_date_range(
-        connection=db_connection,
+    read_only_db: psycopg.Connection,
+    customer_id: str,
+    start_date: date,
+    end_date: date,
+    expected: list[tuple[int, date]],
+):
+    # ALFKI has orders on 1997-10-03 and 1997-10-13 and none in between, so each case checks one range endpoint.
+    # A query using < or > instead of <= or >= would drop an endpoint order and fail the matching case.
+    result = queries.find_orders_in_date_range(
+        connection=read_only_db,
         customer_id=customer_id,
         start_date=start_date,
         end_date=end_date,
     )
 
-    # Sorting compares complete results without assuming SQL row order.
-    # Sorting retains duplicate rows, unlike conversion to a set or dictionary.
-    assert sorted(result) == sorted(expected), (
+    assert result == expected, (
         f"Unexpected date-boundary result for {customer_id} "
         f"from {start_date} through {end_date}: {result!r}"
     )

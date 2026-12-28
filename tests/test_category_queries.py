@@ -1,24 +1,20 @@
-import pytest
 import psycopg
+import pytest
 
-from northwind_tests.queries import lookup_categories_by_name
-
-
-def test_baseline_category(db_connection) -> None:
-    params = {"category_id": 1}
-    with db_connection.cursor() as cursor:
-        cursor.execute("SET TRANSACTION READ ONLY")
-        cursor.execute(
-            "SELECT category_id, category_name FROM categories "
-            "WHERE category_id = %(category_id)s",
-            params,
-        )
-        result = cursor.fetchone()
-
-    assert result == (1, "Beverages"), f"Unexpected category 1: {result!r}"
+from db import queries
 
 
-# Expected rows were checked against the pinned source and a separate baseline snapshot.
+def test_baseline_category(read_only_db: psycopg.Connection):
+    # Category 1 is the Beverages seed row, so any other result means the ID lookup returned the wrong row or column.
+    result = queries.get_category_by_id(read_only_db, category_id=1)
+
+    # The row is (category_id, category_name).
+    expected = (1, "Beverages")
+    assert result == expected, f"Unexpected category 1: {result!r}"
+
+
+# Two names match exactly one seed category each, and a name with no match must return an empty list instead of an error.
+# Each expected row is (category_id, category_name).
 @pytest.mark.parametrize(
     ("category_name", "expected"),
     [
@@ -28,13 +24,13 @@ def test_baseline_category(db_connection) -> None:
     ],
 )
 def test_lookup_categories_by_name(
-    db_connection: psycopg.Connection,
+    read_only_db: psycopg.Connection,
     category_name: str,
     expected: list[tuple[int, str]],
-) -> None:
-    result = lookup_categories_by_name(db_connection, category_name)
+):
+    result = queries.find_categories_by_name(read_only_db, category_name)
 
-    # Compare complete results: an unexpected extra row must fail, even though category names are not unique.
+    # Compare the whole list so a missing, extra, or misordered row fails the test.
     assert result == expected, (
         f"Unexpected category lookup result for {category_name!r}: "
         f"{result!r}"

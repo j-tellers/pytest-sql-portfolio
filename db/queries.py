@@ -1,13 +1,32 @@
+"""Northwind queries under test; each returns Psycopg's default plain tuples."""
+
+from collections.abc import Sequence
 from datetime import date
 
 import psycopg
 
 
-def lookup_categories_by_name(
+def get_category_by_id(
+    connection: psycopg.Connection,
+    category_id: int,
+) -> tuple[int, str] | None:
+    """Return the (category_id, category_name) row for an ID, or None if it does not exist."""
+    params = {"category_id": category_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT category_id, category_name "
+            "FROM categories "
+            "WHERE category_id = %(category_id)s",
+            params,
+        )
+        return cursor.fetchone()
+
+
+def find_categories_by_name(
     connection: psycopg.Connection,
     category_name: str,
 ) -> list[tuple[int, str]]:
-    # Bind the name as a value, not SQL text.
+    """Return (category_id, category_name) rows whose name matches exactly."""
     # Return every match because Northwind does not enforce category-name uniqueness.
     params = {"category_name": category_name}
     with connection.cursor() as cursor:
@@ -21,12 +40,12 @@ def lookup_categories_by_name(
         return cursor.fetchall()
 
 
-def lookup_products_for_order(
+def find_order_products(
     connection: psycopg.Connection,
     order_id: int,
 ) -> list[tuple[int, int, str]]:
-    # Bind the order ID as a value so no caller input becomes SQL text.
-    # Preserve each matching order-detail row so duplicate detail rows remain visible to the test.
+    """Return one (order_id, product_id, product_name) row per line item in the order."""
+    # Preserve each matching order-detail row so duplicate details remain visible to the test.
     params = {"order_id": order_id}
     with connection.cursor() as cursor:
         cursor.execute(
@@ -39,20 +58,19 @@ def lookup_products_for_order(
         return cursor.fetchall()
 
 
-def lookup_customer_order_counts(
+def count_orders_by_customer(
     connection: psycopg.Connection,
-    customer_ids: tuple[str, str],
+    customer_ids: Sequence[str],
 ) -> list[tuple[str, int]]:
-    # Bind both customer IDs so neither value becomes SQL text.
+    """Return (customer_id, order_count) rows sorted by customer ID."""
     # The inner join counts matching order rows and groups by customer ID.
-    params = {"first_customer_id": customer_ids[0], "second_customer_id": customer_ids[1]}
+    params = {"customer_ids": list(customer_ids)}
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT c.customer_id, COUNT(o.order_id) AS order_count "
             "FROM customers AS c "
             "JOIN orders AS o ON o.customer_id = c.customer_id "
-            "WHERE c.customer_id IN "
-            "(%(first_customer_id)s, %(second_customer_id)s) "
+            "WHERE c.customer_id = ANY(%(customer_ids)s) "
             "GROUP BY c.customer_id "
             "ORDER BY c.customer_id",
             params,
@@ -60,13 +78,14 @@ def lookup_customer_order_counts(
         return cursor.fetchall()
 
 
-def lookup_orders_in_date_range(
+def find_orders_in_date_range(
     connection: psycopg.Connection,
     customer_id: str,
     start_date: date,
     end_date: date,
 ) -> list[tuple[int, date]]:
-    # Bind customer and both date bounds so the range comparison remains an inclusive SQL boundary.
+    """Return (order_id, order_date) rows for the customer within the inclusive date range, sorted by order ID."""
+    # The inclusive bounds remain bound values so either endpoint can be asserted independently.
     params = {
         "customer_id": customer_id,
         "start_date": start_date,
@@ -89,7 +108,8 @@ def find_early_shipped_orders(
     connection: psycopg.Connection,
     customer_id: str,
 ) -> list[int]:
-    # This test-defined date check (not a Northwind constraint) reports only orders with both dates known and an early shipment.
+    """Return the sorted order IDs for the customer whose shipped date is before the order date."""
+    # This test-defined date check is not a Northwind constraint and ignores unknown dates.
     params = {"customer_id": customer_id}
     with connection.cursor() as cursor:
         cursor.execute(
