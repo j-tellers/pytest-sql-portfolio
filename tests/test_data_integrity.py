@@ -1,26 +1,26 @@
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from datetime import date
 
 import psycopg
 
+from northwind_tests.database import owned_rows_transaction
 from northwind_tests.queries import find_early_shipped_orders
 
 
-def _shipping_rows_exist(
-    connection: psycopg.Connection,
-    customer_id: str,
-    order_ids: list[int],
-) -> bool:
+CUSTOMER_ID = "Q0000"
+EARLY_ORDER_ID = 32000
+ORDER_IDS = [EARLY_ORDER_ID, 32001, 32002, 32003]
+
+
+def _find_owned_shipping_rows(connection: psycopg.Connection) -> list[tuple[str, str]]:
+    # Report the owned customer and orders by table so availability and cleanup failures name the exact rows.
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT EXISTS (SELECT 1 FROM customers WHERE customer_id = %s) "
-            "OR EXISTS (SELECT 1 FROM orders WHERE order_id = ANY(%s::smallint[]))",
-            (customer_id, order_ids),
+            "SELECT 'customers', customer_id FROM customers WHERE customer_id = %s "
+            "UNION ALL "
+            "SELECT 'orders', order_id::text FROM orders WHERE order_id = ANY(%s::smallint[])",
+            (CUSTOMER_ID, ORDER_IDS),
         )
-        row = cursor.fetchone()
-    assert row is not None, "Expected one row from the shipping data existence check"
-    return row[0]
+        return cursor.fetchall()
 
 
 def _insert_shipping_cases(
@@ -40,44 +40,25 @@ def _insert_shipping_cases(
         )
 
 
-def test_early_shipment_check_flags_only_ship_before_order(
-    rollback_connection: Callable[[], AbstractContextManager[psycopg.Connection]],
-) -> None:
-    customer_id = "Q0000"
-    early_order_id = 32000
+def test_early_shipment_check_flags_only_ship_before_order() -> None:
     order_date = date(1997, 1, 3)
     later_date = date(1997, 1, 4)
     # This test defines its own date check: an order should not ship before it was placed.
     # Northwind has no constraint for this, so the database accepts the bad row we plant below.
     # The other orders cover a valid shipment and two unknown cases, with one missing date each.
     orders = [
-        (early_order_id, order_date, date(1997, 1, 2)),
+        (EARLY_ORDER_ID, order_date, date(1997, 1, 2)),
         (32001, order_date, later_date),
         (32002, None, later_date),
         (32003, order_date, None),
     ]
-    order_ids = [order_id for order_id, _, _ in orders]
-    ids = f"customer {customer_id!r}, orders {order_ids}"
 
-    ids_available = False
-    try:
-        with rollback_connection() as connection:
-            assert not _shipping_rows_exist(connection, customer_id, order_ids), (
-                f"Test IDs are already in use: {ids}"
-            )
-            ids_available = True
-            _insert_shipping_cases(connection, customer_id, orders)
+    with owned_rows_transaction(_find_owned_shipping_rows) as connection:
+        _insert_shipping_cases(connection, CUSTOMER_ID, orders)
 
-            # After insertion, verify that the query flags exactly the planted violation.
-            # Missing dates are unknown, so neither incomplete order should be flagged.
-            result = find_early_shipped_orders(connection, customer_id)
-            assert result == [early_order_id], (
-                f"Unexpected early-shipment order IDs for {customer_id!r}: {result!r}"
-            )
-    finally:
-        # Check from a fresh connection after rollback, even if the test failed after inserting rows.
-        if ids_available:
-            with rollback_connection() as connection:
-                assert not _shipping_rows_exist(connection, customer_id, order_ids), (
-                    f"Test rows remain after rollback: {ids}"
-                )
+        # After insertion, verify that the query flags exactly the planted violation.
+        # Missing dates are unknown, so neither incomplete order should be flagged.
+        result = find_early_shipped_orders(connection, CUSTOMER_ID)
+        assert result == [EARLY_ORDER_ID], (
+            f"Unexpected early-shipment order IDs for {CUSTOMER_ID!r}: {result!r}"
+        )

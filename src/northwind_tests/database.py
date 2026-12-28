@@ -1,14 +1,74 @@
 import json
 import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import psycopg
 
-from .config import ConnectionSettings
+from .config import ConnectionSettings, load_connection_settings
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class DatabaseTargetError(RuntimeError):
     pass
+
+
+class CleanupError(RuntimeError):
+    pass
+
+
+class OwnedRowsError(RuntimeError):
+    pass
+
+
+@contextmanager
+def rollback_connection() -> Iterator[psycopg.Connection]:
+    # Verify both the Compose service and the connected database before use; neither check alone establishes the target.
+    settings = load_connection_settings()
+    verify_compose_target(PROJECT_ROOT)
+    connection = open_connection(settings)
+    try:
+        yield connection
+    finally:
+        # Rollback cannot undo an explicit commit or work done on another connection.
+        try:
+            try:
+                connection.rollback()
+            except psycopg.Error as exc:
+                raise CleanupError(f"Rollback failed: {type(exc).__name__}") from exc
+        finally:
+            try:
+                connection.close()
+            except psycopg.Error as exc:
+                raise CleanupError(f"Connection close failed: {type(exc).__name__}") from exc
+
+
+@contextmanager
+def owned_rows_transaction(
+    find_owned_rows: Callable[[psycopg.Connection], list[tuple[Any, ...]]],
+) -> Iterator[psycopg.Connection]:
+    # Tests supply fixed IDs because the inspected Northwind tables generate none; refuse to write if any are already in use.
+    # This availability check does not make concurrent runs safe, so the suite supports one run at a time.
+    ids_were_available = False
+    try:
+        with rollback_connection() as connection:
+            existing_rows = find_owned_rows(connection)
+            if existing_rows:
+                raise OwnedRowsError(f"Test-owned IDs are already in use: {existing_rows!r}")
+            ids_were_available = True
+            yield connection
+    finally:
+        # A fresh connection proves the rollback removed the owned rows, including after an ordinary test failure.
+        # Skip this check when setup found existing rows, because those rows belong to someone else.
+        if ids_were_available:
+            with rollback_connection() as connection:
+                remaining_rows = find_owned_rows(connection)
+                if remaining_rows:
+                    raise OwnedRowsError(f"Test-owned rows remain after rollback: {remaining_rows!r}")
 
 
 def verify_compose_target(project_root: Path) -> None:
