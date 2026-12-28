@@ -1,6 +1,6 @@
 import json
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -26,7 +26,7 @@ class OwnedRowsError(RuntimeError):
 
 
 @contextmanager
-def rollback_connection() -> Iterator[psycopg.Connection]:
+def rollback_connection() -> Generator[psycopg.Connection]:
     # Verify both the Compose service and the connected database before use; neither check alone establishes the target.
     settings = load_connection_settings()
     verify_compose_target(PROJECT_ROOT)
@@ -50,7 +50,7 @@ def rollback_connection() -> Iterator[psycopg.Connection]:
 @contextmanager
 def owned_rows_transaction(
     find_owned_rows: Callable[[psycopg.Connection], list[tuple[Any, ...]]],
-) -> Iterator[psycopg.Connection]:
+) -> Generator[psycopg.Connection]:
     # Tests supply fixed IDs because the inspected Northwind tables generate none; refuse to write if any are already in use.
     # This availability check does not make concurrent runs safe, so the suite supports one run at a time.
     ids_were_available = False
