@@ -9,7 +9,7 @@ import psycopg
 def insert_category(
     connection: psycopg.Connection,
     category_id: int,
-    category_name: str,
+    category_name: str | None,
 ) -> None:
     params = {
         "category_id": category_id,

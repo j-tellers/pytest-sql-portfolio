@@ -6,6 +6,7 @@ from db import queries, test_setup
 SEED_CATEGORY_ID = 1
 SEED_CATEGORY_NAME = "Beverages"
 DUPLICATE_CATEGORY_NAME = "QA Duplicate"
+NULL_CATEGORY_ID = 32001
 MISSING_CATEGORY_ID = 32000
 INVALID_PRODUCT_ID = 32000
 INVALID_PRODUCT_NAME = "QA Missing Category"
@@ -55,4 +56,28 @@ def test_product_foreign_key_rejects_missing_category(
     result = queries.get_product_by_id(writable_db, INVALID_PRODUCT_ID)
     assert result is None, (
         f"Rejected product unexpectedly remained after foreign-key violation: {result!r}"
+    )
+
+
+def test_category_name_rejects_null(
+    writable_db: psycopg.Connection,
+):
+    # PostgreSQL must require a category name even though the test is only attempting to insert a new, test-owned category.
+    # This controlled null value uses an ID outside the seed range so the test never depends on replacing or changing Northwind data.
+    writable_db.execute("SAVEPOINT category_name_not_null_test")
+    with pytest.raises(psycopg.errors.NotNullViolation):
+        test_setup.insert_category(
+            writable_db,
+            category_id=NULL_CATEGORY_ID,
+            category_name=None,
+        )
+
+    # Roll back to the savepoint and release it so the failed insert is visible in the test but cannot poison the transaction.
+    writable_db.execute("ROLLBACK TO SAVEPOINT category_name_not_null_test")
+    writable_db.execute("RELEASE SAVEPOINT category_name_not_null_test")
+    result = queries.get_category_by_id(writable_db, NULL_CATEGORY_ID)
+
+    # Absence proves PostgreSQL rejected the invalid category after the failed transaction was recovered.
+    assert result is None, (
+        f"Rejected category unexpectedly remained after not-null violation: {result!r}"
     )
