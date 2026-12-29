@@ -23,23 +23,6 @@ def insert_category(
         )
 
 
-def insert_customer(
-    connection: psycopg.Connection,
-    customer_id: str,
-    company_name: str,
-) -> None:
-    params = {
-        "customer_id": customer_id,
-        "company_name": company_name,
-    }
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "INSERT INTO customers (customer_id, company_name) "
-            "VALUES (%(customer_id)s, %(company_name)s)",
-            params,
-        )
-
-
 def insert_orders(
     connection: psycopg.Connection,
     customer_id: str,

@@ -28,9 +28,8 @@ under the
 
 ## Test focus
 
-Current tests use **categories**, **order details**, and **products**.
-Near-term tests are planned for **customers** and **orders**. These five tables
-connect as follows:
+Current tests use **categories**, **customers**, **orders**, **order details**,
+and **products**. These five tables connect as follows:
 
 - Customers have orders; orders contain order details.
 - Order details reference products; products may belong to categories.
@@ -63,3 +62,6 @@ Notes:
 - Compare join results without discarding duplicates.
 - Category names are not unique; nullable foreign keys can be null.
 - `shipped_date >= order_date` is not schema-enforced.
+- Seed customer `RICSU` has valid shipments and an order with a null shipped
+  date. The integrity test adds controlled orders for an early shipment and a
+  null order date; the early shipment is not a claimed Northwind defect.
