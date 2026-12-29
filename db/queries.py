@@ -22,6 +22,25 @@ def get_category_by_id(
         return cursor.fetchone()
 
 
+def update_category_name(
+    connection: psycopg.Connection,
+    category_id: int,
+    category_name: str,
+) -> None:
+    """Update category_name for the supplied category_id."""
+    params = {
+        "category_id": category_id,
+        "category_name": category_name,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE categories "
+            "SET category_name = %(category_name)s "
+            "WHERE category_id = %(category_id)s",
+            params,
+        )
+
+
 def find_categories_by_name(
     connection: psycopg.Connection,
     category_name: str,
