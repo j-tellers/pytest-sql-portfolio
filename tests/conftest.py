@@ -1,3 +1,4 @@
+import subprocess
 from collections.abc import Generator
 from contextlib import closing
 from pathlib import Path
@@ -10,6 +11,30 @@ from dotenv import dotenv_values
 DEFAULTS_FILE = (
     Path(__file__).resolve().parents[1] / "environment" / "test-defaults.conf"
 )
+COMPOSE_FILE = Path(__file__).resolve().parents[1] / "environment" / "compose.yml"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def database_environment(request: pytest.FixtureRequest) -> Generator[None]:
+    # This dedicated Compose project is disposable; resetting it gives each run a fresh Northwind baseline.
+    compose = [
+        "docker",
+        "compose",
+        "-p",
+        "northwind-db",
+        "-f",
+        str(COMPOSE_FILE),
+    ]
+    terminal = request.config.get_terminal_writer()
+    terminal.line("Starting database...")
+    subprocess.run([*compose, "down", "--volumes"], check=True)
+    try:
+        # The health check waits for the initialization marker, not just for PostgreSQL to accept connections.
+        subprocess.run([*compose, "up", "-d", "--wait"], check=True)
+        yield
+    finally:
+        terminal.line("\nStopping database...")
+        subprocess.run([*compose, "down", "--volumes"], check=True)
 
 
 def _connect() -> psycopg.Connection:

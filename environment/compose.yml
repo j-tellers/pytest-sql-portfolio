@@ -1,4 +1,4 @@
-name: pytest-sql-portfolio-step1
+name: northwind-db
 
 services:
   postgres:
