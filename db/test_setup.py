@@ -23,6 +23,29 @@ def insert_category(
         )
 
 
+def insert_product(
+    connection: psycopg.Connection,
+    product_id: int,
+    product_name: str,
+    category_id: int,
+    discontinued: int,
+) -> None:
+    params = {
+        "product_id": product_id,
+        "product_name": product_name,
+        "category_id": category_id,
+        "discontinued": discontinued,
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO products "
+            "(product_id, product_name, category_id, discontinued) "
+            "VALUES "
+            "(%(product_id)s, %(product_name)s, %(category_id)s, %(discontinued)s)",
+            params,
+        )
+
+
 def insert_orders(
     connection: psycopg.Connection,
     customer_id: str,

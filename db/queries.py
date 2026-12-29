@@ -22,6 +22,22 @@ def get_category_by_id(
         return cursor.fetchone()
 
 
+def get_product_by_id(
+    connection: psycopg.Connection,
+    product_id: int,
+) -> tuple[int, str, int | None, int] | None:
+    """Return the (product_id, product_name, category_id, discontinued) row for an ID, or None if it does not exist."""
+    params = {"product_id": product_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT product_id, product_name, category_id, discontinued "
+            "FROM products "
+            "WHERE product_id = %(product_id)s",
+            params,
+        )
+        return cursor.fetchone()
+
+
 def update_category_name(
     connection: psycopg.Connection,
     category_id: int,
