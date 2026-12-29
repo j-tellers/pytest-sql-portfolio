@@ -41,6 +41,36 @@ def update_category_name(
         )
 
 
+def get_customer_by_id(
+    connection: psycopg.Connection,
+    customer_id: str,
+) -> tuple[str, str] | None:
+    """Return the (customer_id, company_name) row for an ID, or None if it does not exist."""
+    params = {"customer_id": customer_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT customer_id, company_name "
+            "FROM customers "
+            "WHERE customer_id = %(customer_id)s",
+            params,
+        )
+        return cursor.fetchone()
+
+
+def delete_customer(
+    connection: psycopg.Connection,
+    customer_id: str,
+) -> None:
+    """Delete only the customer with the supplied customer ID."""
+    params = {"customer_id": customer_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM customers "
+            "WHERE customer_id = %(customer_id)s",
+            params,
+        )
+
+
 def find_categories_by_name(
     connection: psycopg.Connection,
     category_name: str,
