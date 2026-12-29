@@ -1,7 +1,11 @@
 import psycopg
 import pytest
 
-from db import queries
+from db import queries, test_setup
+
+DUPLICATE_CATEGORY_NAME = "QA Same Name"
+FIRST_CATEGORY_ID = 32010
+SECOND_CATEGORY_ID = 32011
 
 
 def test_baseline_category(read_only_db: psycopg.Connection):
@@ -40,4 +44,44 @@ def test_lookup_categories_by_name(
     assert result == expected, (
         f"Unexpected category lookup result for {category_name!r}: "
         f"{result!r}"
+    )
+
+
+def test_lookup_categories_by_name_returns_every_duplicate(
+    writable_db: psycopg.Connection,
+):
+    # Insert two test-owned categories with the same name so the lookup proves it can return more than one exact match.
+    test_setup.insert_category(
+        writable_db,
+        category_id=FIRST_CATEGORY_ID,
+        category_name=DUPLICATE_CATEGORY_NAME,
+    )
+    test_setup.insert_category(
+        writable_db,
+        category_id=SECOND_CATEGORY_ID,
+        category_name=DUPLICATE_CATEGORY_NAME,
+    )
+
+    # A single lookup must show both rows and no baseline or extra category sharing this test-only name.
+    result = queries.find_categories_by_name(
+        writable_db,
+        DUPLICATE_CATEGORY_NAME,
+    )
+
+    expected = [
+        queries.CategoryRow(
+            category_id=FIRST_CATEGORY_ID,
+            category_name=DUPLICATE_CATEGORY_NAME,
+        ),
+        queries.CategoryRow(
+            category_id=SECOND_CATEGORY_ID,
+            category_name=DUPLICATE_CATEGORY_NAME,
+        ),
+    ]
+    # Sorting copies of the result and expectation makes the assertion independent of database row order.
+    assert sorted(result, key=lambda row: row.category_id) == sorted(
+        expected,
+        key=lambda row: row.category_id,
+    ), (
+        f"Unexpected duplicate-name lookup result: {result!r}"
     )
