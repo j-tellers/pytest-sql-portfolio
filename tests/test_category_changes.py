@@ -24,8 +24,10 @@ def test_insert_category_reads_back_supplied_values(
 
     result = queries.get_category_by_id(writable_db, CATEGORY_ID)
 
-    # The row is (category_id, category_name).
-    expected = (CATEGORY_ID, CATEGORY_NAME)
+    expected = queries.CategoryRow(
+        category_id=CATEGORY_ID,
+        category_name=CATEGORY_NAME,
+    )
     assert result == expected, f"Unexpected inserted category: {result!r}"
 
 
@@ -35,7 +37,10 @@ def test_update_category_name_preserves_category_id(
     # Confirm the seed category starts with its known name so the test proves the update changes an existing value.
     # The fixture rolls back the update afterward, keeping the seed category available to other tests.
     original = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
-    assert original == (SEED_CATEGORY_ID, SEED_CATEGORY_NAME), (
+    assert original == queries.CategoryRow(
+        category_id=SEED_CATEGORY_ID,
+        category_name=SEED_CATEGORY_NAME,
+    ), (
         f"Unexpected original category: {original!r}"
     )
 
@@ -46,12 +51,17 @@ def test_update_category_name_preserves_category_id(
     )
     result = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
 
-    # The row is (category_id, category_name); changing the name must preserve the category ID.
-    expected = (SEED_CATEGORY_ID, UPDATED_CATEGORY_NAME)
+    expected = queries.CategoryRow(
+        category_id=SEED_CATEGORY_ID,
+        category_name=UPDATED_CATEGORY_NAME,
+    )
     assert result == expected, f"Unexpected updated category: {result!r}"
 
     # A different seed category must stay unchanged, catching an update that is not limited to the requested ID.
     other = queries.get_category_by_id(writable_db, OTHER_CATEGORY_ID)
-    assert other == (OTHER_CATEGORY_ID, OTHER_CATEGORY_NAME), (
+    assert other == queries.CategoryRow(
+        category_id=OTHER_CATEGORY_ID,
+        category_name=OTHER_CATEGORY_NAME,
+    ), (
         f"Unexpected other category: {other!r}"
     )

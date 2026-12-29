@@ -11,7 +11,10 @@ def test_delete_customer_removes_seed_customer(
 ):
     # Confirm that the selected seed row exists before deletion and that its exact company name proves the lookup selected FISSA.
     original = queries.get_customer_by_id(writable_db, CUSTOMER_ID)
-    assert original == (CUSTOMER_ID, CUSTOMER_NAME), (
+    assert original == queries.CustomerRow(
+        customer_id=CUSTOMER_ID,
+        company_name=CUSTOMER_NAME,
+    ), (
         f"Unexpected original customer: {original!r}"
     )
 

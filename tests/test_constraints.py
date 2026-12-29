@@ -28,8 +28,10 @@ def test_category_primary_key_rejects_existing_seed_id(
 
     original = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
 
-    # The row is (category_id, category_name); the savepoint recovery must leave the seed row unchanged.
-    expected = (SEED_CATEGORY_ID, SEED_CATEGORY_NAME)
+    expected = queries.CategoryRow(
+        category_id=SEED_CATEGORY_ID,
+        category_name=SEED_CATEGORY_NAME,
+    )
     assert original == expected, (
         f"Unexpected category row after duplicate-ID violation: {original!r}"
     )

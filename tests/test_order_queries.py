@@ -18,7 +18,10 @@ def _load_date_boundary_cases() -> list[object]:
     params: list[object] = []
     for case in cases:
         expected = [
-            (row["order_id"], date.fromisoformat(row["order_date"]))
+            queries.DatedOrderRow(
+                order_id=row["order_id"],
+                order_date=date.fromisoformat(row["order_date"]),
+            )
             for row in case["expected"]
         ]
         params.append(
@@ -36,11 +39,22 @@ def _load_date_boundary_cases() -> list[object]:
 def test_lookup_products_for_order(read_only_db: psycopg.Connection):
     # Order 10248 has three line items, so the join must return exactly these three products.
     # A wrong join key or filter would add, drop, or duplicate products, and the comparison reports which rows differ.
-    # Each row is (order_id, product_id, product_name).
     expected = [
-        (10248, 11, "Queso Cabrales"),
-        (10248, 42, "Singaporean Hokkien Fried Mee"),
-        (10248, 72, "Mozzarella di Giovanni"),
+        queries.OrderProductRow(
+            order_id=10248,
+            product_id=11,
+            product_name="Queso Cabrales",
+        ),
+        queries.OrderProductRow(
+            order_id=10248,
+            product_id=42,
+            product_name="Singaporean Hokkien Fried Mee",
+        ),
+        queries.OrderProductRow(
+            order_id=10248,
+            product_id=72,
+            product_name="Mozzarella di Giovanni",
+        ),
     ]
 
     result = queries.find_order_products(read_only_db, 10248)
@@ -54,8 +68,10 @@ def test_lookup_products_for_order(read_only_db: psycopg.Connection):
 def test_lookup_customer_order_counts(read_only_db: psycopg.Connection):
     # Count orders for two customers in one query to confirm the result is grouped per customer, not combined into one total.
     # ALFKI has 6 orders and ANATR has 4 in the seed data, so a wrong join, filter, or grouping changes these counts.
-    # Each row is (customer_id, order_count).
-    expected = [("ALFKI", 6), ("ANATR", 4)]
+    expected = [
+        queries.CustomerOrderCountRow(customer_id="ALFKI", order_count=6),
+        queries.CustomerOrderCountRow(customer_id="ANATR", order_count=4),
+    ]
 
     result = queries.count_orders_by_customer(read_only_db, ("ALFKI", "ANATR"))
 
@@ -71,7 +87,7 @@ def test_lookup_orders_in_date_range(
     customer_id: str,
     start_date: date,
     end_date: date,
-    expected: list[tuple[int, date]],
+    expected: list[queries.DatedOrderRow],
 ):
     # ALFKI has orders on 1997-10-03 and 1997-10-13 and none in between, so each case checks one range endpoint.
     # A query using < or > instead of <= or >= would drop an endpoint order and fail the matching case.

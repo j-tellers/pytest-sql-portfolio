@@ -8,25 +8,31 @@ def test_baseline_category(read_only_db: psycopg.Connection):
     # Category 1 is the Beverages seed row, so any other result means the ID lookup returned the wrong row or column.
     result = queries.get_category_by_id(read_only_db, category_id=1)
 
-    # The row is (category_id, category_name).
-    expected = (1, "Beverages")
+    expected = queries.CategoryRow(category_id=1, category_name="Beverages")
     assert result == expected, f"Unexpected category 1: {result!r}"
 
 
 # Two names match exactly one seed category each, and a name with no match must return an empty list instead of an error.
-# Each expected row is (category_id, category_name).
 @pytest.mark.parametrize(
     ("category_name", "expected"),
     [
-        pytest.param("Beverages", [(1, "Beverages")], id="beverages"),
-        pytest.param("Condiments", [(2, "Condiments")], id="condiments"),
+        pytest.param(
+            "Beverages",
+            [queries.CategoryRow(category_id=1, category_name="Beverages")],
+            id="beverages",
+        ),
+        pytest.param(
+            "Condiments",
+            [queries.CategoryRow(category_id=2, category_name="Condiments")],
+            id="condiments",
+        ),
         pytest.param("QA Missing", [], id="not-found"),
     ],
 )
 def test_lookup_categories_by_name(
     read_only_db: psycopg.Connection,
     category_name: str,
-    expected: list[tuple[int, str]],
+    expected: list[queries.CategoryRow],
 ):
     result = queries.find_categories_by_name(read_only_db, category_name)
 

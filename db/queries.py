@@ -1,18 +1,59 @@
-"""Northwind queries under test; each returns Psycopg's default plain tuples."""
+"""Northwind queries under test; multi-column results use typed rows."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 
 import psycopg
+from psycopg.rows import class_row
+
+
+@dataclass(frozen=True)
+class CategoryRow:
+    category_id: int
+    category_name: str
+
+
+@dataclass(frozen=True)
+class ProductRow:
+    product_id: int
+    product_name: str
+    category_id: int | None
+    discontinued: int
+
+
+@dataclass(frozen=True)
+class CustomerRow:
+    customer_id: str
+    company_name: str
+
+
+@dataclass(frozen=True)
+class OrderProductRow:
+    order_id: int
+    product_id: int
+    product_name: str
+
+
+@dataclass(frozen=True)
+class CustomerOrderCountRow:
+    customer_id: str
+    order_count: int
+
+
+@dataclass(frozen=True)
+class DatedOrderRow:
+    order_id: int
+    order_date: date
 
 
 def get_category_by_id(
     connection: psycopg.Connection,
     category_id: int,
-) -> tuple[int, str] | None:
-    """Return the (category_id, category_name) row for an ID, or None if it does not exist."""
+) -> CategoryRow | None:
+    """Return the category_id and category_name for an ID, or None if it does not exist."""
     params = {"category_id": category_id}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(CategoryRow)) as cursor:
         cursor.execute(
             "SELECT category_id, category_name "
             "FROM categories "
@@ -25,10 +66,10 @@ def get_category_by_id(
 def get_product_by_id(
     connection: psycopg.Connection,
     product_id: int,
-) -> tuple[int, str, int | None, int] | None:
-    """Return the (product_id, product_name, category_id, discontinued) row for an ID, or None if it does not exist."""
+) -> ProductRow | None:
+    """Return product_id, product_name, category_id, and discontinued for an ID, or None if absent."""
     params = {"product_id": product_id}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(ProductRow)) as cursor:
         cursor.execute(
             "SELECT product_id, product_name, category_id, discontinued "
             "FROM products "
@@ -60,10 +101,10 @@ def update_category_name(
 def get_customer_by_id(
     connection: psycopg.Connection,
     customer_id: str,
-) -> tuple[str, str] | None:
-    """Return the (customer_id, company_name) row for an ID, or None if it does not exist."""
+) -> CustomerRow | None:
+    """Return customer_id and company_name for an ID, or None if it does not exist."""
     params = {"customer_id": customer_id}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(CustomerRow)) as cursor:
         cursor.execute(
             "SELECT customer_id, company_name "
             "FROM customers "
@@ -90,11 +131,11 @@ def delete_customer(
 def find_categories_by_name(
     connection: psycopg.Connection,
     category_name: str,
-) -> list[tuple[int, str]]:
-    """Return (category_id, category_name) rows whose name matches exactly."""
+) -> list[CategoryRow]:
+    """Return category_id and category_name rows whose name matches exactly."""
     # Return every match because Northwind does not enforce category-name uniqueness.
     params = {"category_name": category_name}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(CategoryRow)) as cursor:
         cursor.execute(
             "SELECT category_id, category_name "
             "FROM categories "
@@ -108,11 +149,11 @@ def find_categories_by_name(
 def find_order_products(
     connection: psycopg.Connection,
     order_id: int,
-) -> list[tuple[int, int, str]]:
-    """Return one (order_id, product_id, product_name) row per line item in the order."""
+) -> list[OrderProductRow]:
+    """Return order_id, product_id, and product_name for every line item in the order."""
     # Preserve each matching order-detail row so duplicate details remain visible to the test.
     params = {"order_id": order_id}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(OrderProductRow)) as cursor:
         cursor.execute(
             "SELECT od.order_id, p.product_id, p.product_name "
             "FROM order_details AS od "
@@ -126,11 +167,11 @@ def find_order_products(
 def count_orders_by_customer(
     connection: psycopg.Connection,
     customer_ids: Sequence[str],
-) -> list[tuple[str, int]]:
-    """Return (customer_id, order_count) rows sorted by customer ID."""
+) -> list[CustomerOrderCountRow]:
+    """Return customer_id and order_count rows sorted by customer ID."""
     # The inner join counts matching order rows and groups by customer ID.
     params = {"customer_ids": list(customer_ids)}
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(CustomerOrderCountRow)) as cursor:
         cursor.execute(
             "SELECT c.customer_id, COUNT(o.order_id) AS order_count "
             "FROM customers AS c "
@@ -148,15 +189,15 @@ def find_orders_in_date_range(
     customer_id: str,
     start_date: date,
     end_date: date,
-) -> list[tuple[int, date]]:
-    """Return (order_id, order_date) rows for the customer within the inclusive date range, sorted by order ID."""
+) -> list[DatedOrderRow]:
+    """Return order_id and order_date rows within the inclusive range, sorted by order ID."""
     # The inclusive bounds remain bound values so either endpoint can be asserted independently.
     params = {
         "customer_id": customer_id,
         "start_date": start_date,
         "end_date": end_date,
     }
-    with connection.cursor() as cursor:
+    with connection.cursor(row_factory=class_row(DatedOrderRow)) as cursor:
         cursor.execute(
             "SELECT order_id, order_date "
             "FROM orders "
