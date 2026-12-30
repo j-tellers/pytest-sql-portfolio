@@ -79,6 +79,23 @@ def get_product_by_id(
         return cursor.fetchone()
 
 
+def find_products_by_category(
+    connection: psycopg.Connection,
+    category_id: int,
+) -> list[ProductRow]:
+    """Return complete product rows for the supplied category, sorted by product ID."""
+    params = {"category_id": category_id}
+    with connection.cursor(row_factory=class_row(ProductRow)) as cursor:
+        cursor.execute(
+            "SELECT product_id, product_name, category_id, discontinued "
+            "FROM products "
+            "WHERE category_id = %(category_id)s "
+            "ORDER BY product_id",
+            params,
+        )
+        return cursor.fetchall()
+
+
 def update_category_name(
     connection: psycopg.Connection,
     category_id: int,
@@ -93,6 +110,20 @@ def update_category_name(
         cursor.execute(
             "UPDATE categories "
             "SET category_name = %(category_name)s "
+            "WHERE category_id = %(category_id)s",
+            params,
+        )
+
+
+def delete_category(
+    connection: psycopg.Connection,
+    category_id: int,
+) -> None:
+    """Delete only the category with the supplied category ID."""
+    params = {"category_id": category_id}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM categories "
             "WHERE category_id = %(category_id)s",
             params,
         )

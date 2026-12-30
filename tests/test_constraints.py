@@ -13,6 +13,64 @@ INVALID_PRODUCT_NAME = "QA Missing Category"
 DISCONTINUED = 0
 
 
+def test_referenced_category_deletion_is_rejected(
+    writable_db: psycopg.Connection,
+):
+    # PostgreSQL must protect category 1 from deletion because the pinned seed contains twelve products that reference it.
+    original_category = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
+    expected_category = queries.CategoryRow(
+        category_id=SEED_CATEGORY_ID,
+        category_name=SEED_CATEGORY_NAME,
+    )
+    assert original_category == expected_category, (
+        f"Unexpected seed category before deletion attempt: {original_category!r}"
+    )
+
+    original_products = queries.find_products_by_category(
+        writable_db,
+        SEED_CATEGORY_ID,
+    )
+    expected_products = [
+        queries.ProductRow(1, "Chai", 1, 1),
+        queries.ProductRow(2, "Chang", 1, 1),
+        queries.ProductRow(24, "Guaraná Fantástica", 1, 1),
+        queries.ProductRow(34, "Sasquatch Ale", 1, 0),
+        queries.ProductRow(35, "Steeleye Stout", 1, 0),
+        queries.ProductRow(38, "Côte de Blaye", 1, 0),
+        queries.ProductRow(39, "Chartreuse verte", 1, 0),
+        queries.ProductRow(43, "Ipoh Coffee", 1, 0),
+        queries.ProductRow(67, "Laughing Lumberjack Lager", 1, 0),
+        queries.ProductRow(70, "Outback Lager", 1, 0),
+        queries.ProductRow(75, "Rhönbräu Klosterbier", 1, 0),
+        queries.ProductRow(76, "Lakkalikööri", 1, 0),
+    ]
+    assert original_products == expected_products, (
+        f"Unexpected pinned products referencing category 1: {original_products!r}"
+    )
+
+    writable_db.execute("SAVEPOINT referenced_category_delete_test")
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        queries.delete_category(writable_db, SEED_CATEGORY_ID)
+
+    # Recover the savepoint before reading so the expected foreign-key violation does not leave the transaction unusable.
+    writable_db.execute("ROLLBACK TO SAVEPOINT referenced_category_delete_test")
+    writable_db.execute("RELEASE SAVEPOINT referenced_category_delete_test")
+
+    remaining_category = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
+    assert remaining_category == expected_category, (
+        f"Referenced category changed after rejected deletion: {remaining_category!r}"
+    )
+
+    remaining_products = queries.find_products_by_category(
+        writable_db,
+        SEED_CATEGORY_ID,
+    )
+    assert remaining_products == original_products, (
+        "Referenced products changed after rejected category deletion: "
+        f"before={original_products!r}, after={remaining_products!r}"
+    )
+
+
 def test_category_primary_key_rejects_existing_seed_id(
     writable_db: psycopg.Connection,
 ):
