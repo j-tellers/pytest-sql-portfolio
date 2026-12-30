@@ -67,3 +67,37 @@ def writable_db() -> Generator[psycopg.Connection]:
     with closing(_connect()) as connection:
         yield connection
         connection.rollback()
+
+
+@pytest.fixture
+def commit_cleanup() -> Generator[set[int]]:
+    # A commit test owns every row it registers, and teardown must remove only those registered IDs after the commit succeeds.
+    registered_ids: set[int] = set()
+    yield registered_ids
+
+    if not registered_ids:
+        return
+
+    category_ids = list(registered_ids)
+    with closing(_connect()) as connection:
+        connection.execute(
+            "DELETE FROM categories WHERE category_id = ANY(%(category_ids)s)",
+            {"category_ids": category_ids},
+        )
+        connection.commit()
+
+    # A fresh connection proves cleanup committed rather than only deleting rows inside another transaction.
+    with closing(_connect()) as connection:
+        remaining_ids = [
+            row[0]
+            for row in connection.execute(
+                "SELECT category_id FROM categories "
+                "WHERE category_id = ANY(%(category_ids)s)",
+                {"category_ids": category_ids},
+            ).fetchall()
+        ]
+    if remaining_ids:
+        raise RuntimeError(
+            f"Committed test-owned categories remained after cleanup: "
+            f"{sorted(remaining_ids)!r}"
+        )
