@@ -36,7 +36,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python - <<'PY'
+          import html
           import os
+          import platform
           from pathlib import Path
           import xml.etree.ElementTree as ET
 
@@ -46,23 +48,42 @@ jobs:
               summary = "Test results are unavailable.\n"
           else:
               cases = ET.parse(report).findall(".//testcase")
-              errors = (error.get("message") for case in cases for error in case.findall("error"))
-              if any(message in ("collection failure", "internal error") for message in errors):
-                  summary = "Collection or internal error; counts are unavailable. See the logs.\n"
-              else:
-                  # A failed test with a teardown error can appear twice in the report.
-                  def test_id(case):
-                      return (case.get("classname"), case.get("name"))
+              image = Path("environment/Dockerfile").read_text(encoding="utf-8").splitlines()[0].split()[1].split("@")[0]
+              summary = f"Python {platform.python_version()} | PostgreSQL image: `{image}`\n\n"
 
+              # A failed test with a teardown error can appear twice in the report.
+              def test_id(case):
+                  return (case.get("classname", ""), case.get("name", ""))
+
+              failed = {test_id(case) for case in cases if case.find("failure") is not None or case.find("error") is not None}
+              error_messages = {error.get("message") for case in cases for error in case.findall("error")}
+              session_errors = []
+              if "collection failure" in error_messages:
+                  session_errors.append("Collection error")
+              if "internal error" in error_messages:
+                  session_errors.append("Internal error")
+
+              if session_errors:
+                  summary += f"**{' and '.join(session_errors)}:** test counts are unavailable. See the logs.\n"
+              else:
                   total = len({test_id(case) for case in cases})
-                  failed = {test_id(case) for case in cases if case.find("failure") is not None or case.find("error") is not None}
                   skipped = {test_id(case) for case in cases if case.find("skipped") is not None} - failed
-                  summary = (
-                      f"- Total: {total}\n"
-                      f"- Passed: {total - len(failed) - len(skipped)}\n"
-                      f"- Failed (including errors): {len(failed)}\n"
-                      f"- Skipped: {len(skipped)}\n"
+                  summary += (
+                      "| Result | Tests |\n"
+                      "| --- | ---: |\n"
+                      f"| Passed | {total - len(failed) - len(skipped)} |\n"
+                      f"| Failed (including errors) | {len(failed)} |\n"
+                      f"| Skipped | {len(skipped)} |\n"
+                      f"| Total | {total} |\n"
                   )
+
+              if failed:
+                  summary += "\n### Failures and errors\n\n"
+                  for classname, name in sorted(failed):
+                      label = "::".join(part for part in (classname, name) if part)
+                      label = html.escape(label.replace("\r", "\\r").replace("\n", "\\n"))
+                      summary += f"- <code>{label}</code>\n"
+                  summary += "\nSee the Pytest logs and, if available, the HTML report for details.\n"
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
               output.write("## Pytest results\n\n" + summary)
