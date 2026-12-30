@@ -29,20 +29,53 @@ def insert_product(
     product_name: str,
     category_id: int,
     discontinued: int,
+    units_in_stock: int | None = None,
 ) -> None:
     params = {
         "product_id": product_id,
         "product_name": product_name,
         "category_id": category_id,
         "discontinued": discontinued,
+        "units_in_stock": units_in_stock,
     }
     with connection.cursor() as cursor:
         cursor.execute(
             "INSERT INTO products "
-            "(product_id, product_name, category_id, discontinued) "
+            "(product_id, product_name, category_id, discontinued, units_in_stock) "
             "VALUES "
-            "(%(product_id)s, %(product_name)s, %(category_id)s, %(discontinued)s)",
+            "(%(product_id)s, %(product_name)s, %(category_id)s, "
+            "%(discontinued)s, %(units_in_stock)s)",
             params,
+        )
+
+
+def insert_category_inventory(connection: psycopg.Connection) -> None:
+    """Insert the fixed test-owned categories and products used by the category inventory report."""
+    categories = [
+        (32100, "QA Mixed"),
+        (32102, "QA Unknown"),
+        (32103, "QA Empty"),
+    ]
+    for category_id, category_name in categories:
+        insert_category(
+            connection,
+            category_id=category_id,
+            category_name=category_name,
+        )
+
+    products = [
+        (32100, 32100, 0),
+        (32101, 32100, None),
+        (32106, 32102, None),
+    ]
+    for product_id, category_id, units_in_stock in products:
+        insert_product(
+            connection,
+            product_id=product_id,
+            product_name=f"QA Product {product_id}",
+            category_id=category_id,
+            discontinued=0,
+            units_in_stock=units_in_stock,
         )
 
 

@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 import psycopg
 from psycopg.rows import class_row
@@ -45,6 +46,18 @@ class CustomerOrderCountRow:
 class DatedOrderRow:
     order_id: int
     order_date: date
+
+
+@dataclass(frozen=True)
+class CategoryInventoryRow:
+    category_id: int
+    product_count: int
+    known_stock_count: int
+    stock_total: int | None
+    stock_average: Decimal | None
+    stock_minimum: int | None
+    stock_maximum: int | None
+    stock_status: str
 
 
 def get_category_by_id(
@@ -281,3 +294,51 @@ def find_early_shipped_orders(
             params,
         )
         return [row[0] for row in cursor.fetchall()]
+
+
+def summarize_category_inventory(
+    connection: psycopg.Connection,
+    category_ids: Sequence[int],
+    minimum_products: int,
+    sufficient_stock_threshold: int,
+) -> list[CategoryInventoryRow]:
+    """Summarize selected-category inventory and classify each retained category."""
+    params = {
+        "category_ids": list(category_ids),
+        "minimum_products": minimum_products,
+        "sufficient_stock_threshold": sufficient_stock_threshold,
+    }
+    with connection.cursor(row_factory=class_row(CategoryInventoryRow)) as cursor:
+        cursor.execute(
+            "WITH inventory AS ( "
+            "    SELECT c.category_id, "
+            "           COUNT(p.product_id) AS product_count, "
+            "           COUNT(p.units_in_stock) AS known_stock_count, "
+            "           SUM(p.units_in_stock) AS stock_total, "
+            "           AVG(p.units_in_stock) AS stock_average, "
+            "           MIN(p.units_in_stock) AS stock_minimum, "
+            "           MAX(p.units_in_stock) AS stock_maximum "
+            "    FROM categories AS c "
+            "    LEFT JOIN products AS p ON p.category_id = c.category_id "
+            "    WHERE c.category_id = ANY(%(category_ids)s::integer[]) "
+            "    GROUP BY c.category_id "
+            "    HAVING COUNT(p.product_id) >= %(minimum_products)s "
+            ") "
+            "SELECT category_id, "
+            "       product_count, "
+            "       known_stock_count, "
+            "       stock_total, "
+            "       stock_average, "
+            "       stock_minimum, "
+            "       stock_maximum, "
+            "       CASE "
+            "           WHEN product_count = 0 THEN 'empty' "
+            "           WHEN known_stock_count = 0 THEN 'unknown' "
+            "           WHEN stock_total >= %(sufficient_stock_threshold)s THEN 'stocked' "
+            "           ELSE 'low' "
+            "       END AS stock_status "
+            "FROM inventory "
+            "ORDER BY category_id",
+            params,
+        )
+        return cursor.fetchall()
