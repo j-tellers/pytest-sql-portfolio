@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 
-from db import queries, test_setup
+from db import queries, test_helpers, test_setup
 
 SEED_CATEGORY_ID = 1
 SEED_CATEGORY_NAME = "Beverages"
@@ -11,6 +11,67 @@ MISSING_CATEGORY_ID = 32000
 INVALID_PRODUCT_ID = 32000
 INVALID_PRODUCT_NAME = "QA Missing Category"
 DISCONTINUED = 0
+AT_LIMIT_CATEGORY_ID = 32020
+AT_LIMIT_CATEGORY_NAME = "ABCDEFGHIJKLMNO"
+OVER_LIMIT_CATEGORY_ID = 32021
+OVER_LIMIT_CATEGORY_NAME = "ABCDEFGHIJKLMNOP"
+
+
+@pytest.mark.parametrize(
+    ("category_id", "category_name", "expected_exception"),
+    [
+        pytest.param(
+            AT_LIMIT_CATEGORY_ID,
+            AT_LIMIT_CATEGORY_NAME,
+            None,
+            id="at-limit",
+        ),
+        pytest.param(
+            OVER_LIMIT_CATEGORY_ID,
+            OVER_LIMIT_CATEGORY_NAME,
+            psycopg.errors.StringDataRightTruncation,
+            id="over-limit",
+        ),
+    ],
+)
+def test_category_name_length_boundary(
+    writable_db: psycopg.Connection,
+    category_id: int,
+    category_name: str,
+    expected_exception: type[psycopg.Error] | None,
+):
+    # The 15-character case proves varchar(15) accepts exactly the maximum length and stores the value unchanged.
+    # The 16-character case proves PostgreSQL rejects the extra character instead of silently truncating the bound input.
+    if expected_exception is None:
+        test_setup.insert_category(
+            writable_db,
+            category_id=category_id,
+            category_name=category_name,
+        )
+        result = queries.get_category_by_id(writable_db, category_id)
+        expected = queries.CategoryRow(
+            category_id=category_id,
+            category_name=category_name,
+        )
+        assert result == expected, (
+            f"Category at the varchar(15) limit changed after insert: "
+            f"expected={expected!r}, actual={result!r}"
+        )
+        return
+
+    # The savepoint recovers the transaction after the expected error and discards the insert if it unexpectedly succeeds.
+    with pytest.raises(expected_exception):
+        with test_helpers.rollback_savepoint(writable_db):
+            test_setup.insert_category(
+                writable_db,
+                category_id=category_id,
+                category_name=category_name,
+            )
+
+    result = queries.get_category_by_id(writable_db, category_id)
+    assert result is None, (
+        f"Rejected over-limit category unexpectedly remained: {result!r}"
+    )
 
 
 def test_referenced_category_deletion_is_rejected(
@@ -48,13 +109,9 @@ def test_referenced_category_deletion_is_rejected(
         f"Unexpected pinned products referencing category 1: {original_products!r}"
     )
 
-    writable_db.execute("SAVEPOINT referenced_category_delete_test")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        queries.delete_category(writable_db, SEED_CATEGORY_ID)
-
-    # Recover the savepoint before reading so the expected foreign-key violation does not leave the transaction unusable.
-    writable_db.execute("ROLLBACK TO SAVEPOINT referenced_category_delete_test")
-    writable_db.execute("RELEASE SAVEPOINT referenced_category_delete_test")
+        with test_helpers.rollback_savepoint(writable_db):
+            queries.delete_category(writable_db, SEED_CATEGORY_ID)
 
     remaining_category = queries.get_category_by_id(writable_db, SEED_CATEGORY_ID)
     assert remaining_category == expected_category, (
@@ -77,7 +134,7 @@ def test_category_primary_key_rejects_existing_seed_id(
     # PostgreSQL should reject inserting a second category with the existing seed category ID.
     # This controlled duplicate proves the primary-key constraint is active without assuming category names are unique.
     with pytest.raises(psycopg.errors.UniqueViolation):
-        with writable_db.transaction():
+        with test_helpers.rollback_savepoint(writable_db):
             test_setup.insert_category(
                 writable_db,
                 category_id=SEED_CATEGORY_ID,
@@ -100,19 +157,16 @@ def test_product_foreign_key_rejects_missing_category(
 ):
     # A product must reference an existing category, while the null case is intentionally excluded because it does not exercise this foreign key.
     # This controlled insert uses test-owned IDs far outside the seed range and names every required product field.
-    writable_db.execute("SAVEPOINT product_foreign_key_test")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        test_setup.insert_product(
-            writable_db,
-            product_id=INVALID_PRODUCT_ID,
-            product_name=INVALID_PRODUCT_NAME,
-            category_id=MISSING_CATEGORY_ID,
-            discontinued=DISCONTINUED,
-        )
+        with test_helpers.rollback_savepoint(writable_db):
+            test_setup.insert_product(
+                writable_db,
+                product_id=INVALID_PRODUCT_ID,
+                product_name=INVALID_PRODUCT_NAME,
+                category_id=MISSING_CATEGORY_ID,
+                discontinued=DISCONTINUED,
+            )
 
-    # Recovering the savepoint before the query confirms PostgreSQL rejected the row rather than leaving a failed transaction.
-    writable_db.execute("ROLLBACK TO SAVEPOINT product_foreign_key_test")
-    writable_db.execute("RELEASE SAVEPOINT product_foreign_key_test")
     result = queries.get_product_by_id(writable_db, INVALID_PRODUCT_ID)
     assert result is None, (
         f"Rejected product unexpectedly remained after foreign-key violation: {result!r}"
@@ -124,17 +178,14 @@ def test_category_name_rejects_null(
 ):
     # PostgreSQL must require a category name even though the test is only attempting to insert a new, test-owned category.
     # This controlled null value uses an ID outside the seed range so the test never depends on replacing or changing Northwind data.
-    writable_db.execute("SAVEPOINT category_name_not_null_test")
     with pytest.raises(psycopg.errors.NotNullViolation):
-        test_setup.insert_category(
-            writable_db,
-            category_id=NULL_CATEGORY_ID,
-            category_name=None,
-        )
+        with test_helpers.rollback_savepoint(writable_db):
+            test_setup.insert_category(
+                writable_db,
+                category_id=NULL_CATEGORY_ID,
+                category_name=None,
+            )
 
-    # Roll back to the savepoint and release it so the failed insert is visible in the test but cannot poison the transaction.
-    writable_db.execute("ROLLBACK TO SAVEPOINT category_name_not_null_test")
-    writable_db.execute("RELEASE SAVEPOINT category_name_not_null_test")
     result = queries.get_category_by_id(writable_db, NULL_CATEGORY_ID)
 
     # Absence proves PostgreSQL rejected the invalid category after the failed transaction was recovered.
