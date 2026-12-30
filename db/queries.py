@@ -184,6 +184,26 @@ def count_orders_by_customer(
         return cursor.fetchall()
 
 
+def count_orders_including_zero_by_customer(
+    connection: psycopg.Connection,
+    customer_ids: Sequence[str],
+) -> list[CustomerOrderCountRow]:
+    """Return customer_id and order_count rows, including selected customers with no orders."""
+    # Keep the customer filter on the preserved side of the left join and count only matched order keys.
+    params = {"customer_ids": list(customer_ids)}
+    with connection.cursor(row_factory=class_row(CustomerOrderCountRow)) as cursor:
+        cursor.execute(
+            "SELECT c.customer_id, COUNT(o.order_id) AS order_count "
+            "FROM customers AS c "
+            "LEFT JOIN orders AS o ON o.customer_id = c.customer_id "
+            "WHERE c.customer_id = ANY(%(customer_ids)s) "
+            "GROUP BY c.customer_id "
+            "ORDER BY c.customer_id",
+            params,
+        )
+        return cursor.fetchall()
+
+
 def find_orders_in_date_range(
     connection: psycopg.Connection,
     customer_id: str,

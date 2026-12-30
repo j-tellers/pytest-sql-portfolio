@@ -78,6 +78,27 @@ def test_lookup_customer_order_counts(read_only_db: psycopg.Connection):
     assert result == expected, f"Unexpected customer order counts: {result!r}"
 
 
+def test_lookup_customer_order_counts_including_zero(
+    read_only_db: psycopg.Connection,
+):
+    # ALFKI's six source orders are 10643, 10692, 10702, 10835, 10952, and 11011; FISSA has no order rows.
+    # The left join must retain FISSA, and counting the nullable order key must report zero rather than one.
+    expected = [
+        queries.CustomerOrderCountRow(customer_id="ALFKI", order_count=6),
+        queries.CustomerOrderCountRow(customer_id="FISSA", order_count=0),
+    ]
+
+    result = queries.count_orders_including_zero_by_customer(
+        read_only_db,
+        ("ALFKI", "FISSA"),
+    )
+
+    # Compare multiplicities without depending on result order, and ensure no extra customer groups are returned.
+    assert Counter(result) == Counter(expected), (
+        f"Unexpected customer order counts including zero: {result!r}"
+    )
+
+
 @pytest.mark.parametrize(
     ("customer_id", "start_date", "end_date", "expected"),
     _load_date_boundary_cases(),
