@@ -1,6 +1,6 @@
 import psycopg
 
-from db import queries
+from database import queries
 
 CUSTOMER_ID = "FISSA"
 CUSTOMER_NAME = "FISSA Fabrica Inter. Salchichas S.A."

@@ -6,7 +6,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from db import queries
+from database import queries
 
 DATE_BOUNDARY_CASES_FILE = (
     Path(__file__).parent / "data" / "date_boundary_cases.json"

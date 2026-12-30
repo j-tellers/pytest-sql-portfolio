@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 
-from db import queries, test_setup
+from database import queries, test_setup
 
 CATEGORY_ID = 32012
 CATEGORY_NAME = "QA Commit"

@@ -1,6 +1,6 @@
 import psycopg
 
-from db import queries, test_setup
+from database import queries, test_setup
 
 CATEGORY_ID = 32000
 CATEGORY_NAME = "QA Created"

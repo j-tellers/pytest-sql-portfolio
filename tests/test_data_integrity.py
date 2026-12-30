@@ -2,7 +2,7 @@ from datetime import date
 
 import psycopg
 
-from db import queries, test_setup
+from database import queries, test_setup
 
 CUSTOMER_ID = "RICSU"
 EARLY_ORDER_ID = 32000

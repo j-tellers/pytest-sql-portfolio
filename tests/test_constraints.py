@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 
-from db import queries, test_helpers, test_setup
+from database import queries, test_helpers, test_setup
 
 SEED_CATEGORY_ID = 1
 SEED_CATEGORY_NAME = "Beverages"

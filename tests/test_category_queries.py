@@ -1,7 +1,7 @@
 import psycopg
 import pytest
 
-from db import queries, test_setup
+from database import queries, test_setup
 
 DUPLICATE_CATEGORY_NAME = "QA Same Name"
 FIRST_CATEGORY_ID = 32010

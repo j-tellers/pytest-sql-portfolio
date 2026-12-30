@@ -6,6 +6,9 @@ PostgreSQL adaptation from
 [`pthom/northwind_psql` at revision `cd0ef28d66369fbe177778e604e4be0f153c9e5c`](https://github.com/pthom/northwind_psql/tree/cd0ef28d66369fbe177778e604e4be0f153c9e5c),
 under the
 [Microsoft Public License](https://github.com/pthom/northwind_psql/blob/cd0ef28d66369fbe177778e604e4be0f153c9e5c/LICENSE).
+The [initialization script](../environment/northwind/01-initialize-northwind.sh)
+verifies the source checksum and removes the obsolete `default_with_oids`
+setting before loading it into PostgreSQL 16.
 
 ## Tables
 
@@ -50,17 +53,18 @@ contents of a live database.
 
 | Table | Key columns | Relevant rules |
 |---|---|---|
-| `categories` | `category_id`, `category_name` | `category_id` is primary key; names are required and not unique |
-| `customers` | `customer_id`, `company_name` | `customer_id` is primary key and caller-supplied |
+| `categories` | `category_id`, `category_name` | `category_id` is a caller-supplied primary key; names are required, limited to 15 characters, and not unique |
+| `customers` | `customer_id`, `company_name` | `customer_id` is a caller-supplied primary key; company name is required |
 | `orders` | `order_id`, `customer_id`, `order_date`, `shipped_date` | IDs are caller-supplied; customer and dates may be null |
-| `order_details` | `order_id`, `product_id`, `unit_price`, `quantity`, `discount` | Composite primary key `(order_id, product_id)`; `real` values are not exact decimals |
-| `products` | `product_id`, `product_name`, `category_id`, `unit_price`, `discontinued` | ID/name are required; category and unit price may be null |
+| `order_details` | `order_id`, `product_id`, `unit_price`, `quantity`, `discount` | Composite primary key `(order_id, product_id)`; price, quantity, and discount are required; `real` values are not exact decimals |
+| `products` | `product_id`, `product_name`, `category_id`, `unit_price`, `discontinued` | ID, name, and discontinued are required; category and unit price may be null |
 
 Notes:
 
 - Bind IDs and use inclusive date boundaries.
 - Compare join results without discarding duplicates.
 - Category names are not unique; nullable foreign keys can be null.
+- A category referenced by products cannot be deleted while those references remain.
 - `shipped_date >= order_date` is not schema-enforced.
 - Seed customer `RICSU` has valid shipments and an order with a null shipped
   date. The integrity test adds controlled orders for an early shipment and a
